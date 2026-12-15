@@ -834,6 +834,25 @@ try {
   host.dispose()
 }
 
+// Turning the master switch off must cancel a countdown that is still in its
+// cancellable phase, not merely stop future ticks.
+const disarmState = join(workdir, 'state-disarm.json')
+const disarmHost = startHost({ ...hostConfig, stateFile: disarmState }, disarmState)
+try {
+  await sleep(300)
+  const started = await disarmHost.run('now')
+  check('disarm: a forced countdown starts', started.kind === 'success', started.text)
+  await sleep(150)
+  equal('disarm: a forced countdown is pending', disarmHost.state().pending?.phase, 'countdown')
+  const offReply = await disarmHost.run('off')
+  check('disarm: switch off accepted', offReply.kind === 'success', offReply.text)
+  await sleep(300)
+  equal('disarm: switching off cancels the pending countdown', disarmHost.state().pending, null)
+  equal('disarm: switching off stops monitoring', disarmHost.state().monitoring, false)
+} finally {
+  disarmHost.dispose()
+}
+
 
 // The route and its split revisions, on a quiet Host (a long idle threshold
 // keeps the monitor's own timers out of the way).

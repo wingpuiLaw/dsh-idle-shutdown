@@ -182,7 +182,7 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
       'picker.confirm': '开启已选定时',
       'picker.empty': '没有配置时间段；开启后全天生效。',
       'picker.required': '至少选择一个定时。',
-      'picker.reactivate': '已失效，勾选后会重新激活',
+      'picker.reactivate': '已失效或已跳过，勾选后会重新激活',
       'picker.error': '开启失败',
       'action.save': '保存',
       'action.reset': '还原',
@@ -272,7 +272,7 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
       'picker.confirm': 'Turn on selected',
       'picker.empty': 'No timers configured; turning on enables all day.',
       'picker.required': 'Select at least one timer.',
-      'picker.reactivate': 'Expired; checking it re-activates it',
+      'picker.reactivate': 'Expired or skipped; checking it re-activates it',
       'picker.error': 'Could not turn on',
       'action.save': 'Save',
       'action.reset': 'Reset',
@@ -569,6 +569,7 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
       const [picker, setPicker] = React.useState(null)
       const [pickerError, setPickerError] = React.useState(null)
       const pickerOpen = picker !== null
+      const pickerSaveCount = React.useRef(null)
       const notifiedRef = React.useRef(null)
 
       // One shared long-poll stream feeds this switch and the Settings page.
@@ -641,6 +642,17 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
         }
       }, [on, pending])
 
+      // A host-side configuration save (from Settings, a command, or another
+      // client) invalidates the picker's draft. Close it instead of confirming
+      // a stale whole-window list over the newer configuration.
+      React.useEffect(() => {
+        if (picker === null) return
+        if ((snapshot?.saveCount ?? 0) !== pickerSaveCount.current) {
+          setPicker(null)
+          setPickerError(null)
+        }
+      }, [snapshot?.saveCount, picker])
+
       // The stream only moves on state changes, so the final seconds get a local
       // tick: the progress (and any remaining-seconds text) keeps moving without
       // asking the Host anything.
@@ -678,6 +690,7 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
         if (busy || snapshot === null) return
         setMenuOpen(false)
         setPickerError(null)
+        pickerSaveCount.current = snapshot.saveCount ?? 0
         setPicker((snapshot.windows ?? []).map((window) => ({ ...window, enabled: window.enabled !== false })))
       }
 
@@ -1110,6 +1123,7 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
     function SettingsPage({ t }) {
     const [snapshot, setSnapshot] = React.useState(null)
     const [windows, setWindows] = React.useState([])
+    const [windowsDirty, setWindowsDirty] = React.useState(false)
     const [armed, setArmed] = React.useState(true)
     const [idleMinutes, setIdleMinutes] = React.useState(30)
     const [warningSeconds, setWarningSeconds] = React.useState(60)
@@ -1125,13 +1139,25 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
       setArmed(next.armed === true)
       const timing = next.config ?? {}
       if (typeof timing.keepAwakeInWindow === 'boolean') setKeepAwakeInWindow(timing.keepAwakeInWindow)
+      // The title-bar picker can change the window list while Settings is
+      // mounted. Refresh the draft only while the user has not touched it, so a
+      // later Save cannot silently undo the picker's selection.
+      if (!windowsDirty && Array.isArray(next.windows)) {
+        const incoming = next.windows
+        setWindows((current) =>
+          JSON.stringify(current) === JSON.stringify(incoming)
+            ? current
+            : incoming.map((window) => ({ ...window })),
+        )
+      }
       setError(null)
-    }, [])
+    }, [windowsDirty])
 
     const applyAll = React.useCallback((next) => {
       setSnapshot(next)
       setArmed(next.armed === true)
       setWindows(Array.isArray(next.windows) ? next.windows.map((window) => ({ ...window })) : [])
+      setWindowsDirty(false)
       const timing = next.config ?? {}
       if (Number.isFinite(Number(timing.idleMinutes))) setIdleMinutes(Number(timing.idleMinutes))
       if (Number.isFinite(Number(timing.warningSeconds))) setWarningSeconds(Number(timing.warningSeconds))
@@ -1170,6 +1196,7 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
 
     const update = (index, field, value) => {
       setSaved(false)
+      setWindowsDirty(true)
       setWindows((current) => current.map((window, at) => (at === index ? { ...window, [field]: value } : window)))
     }
 
@@ -1198,6 +1225,7 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
     /** Fill the form with the built-in defaults; nothing is saved yet. */
     const restoreDefaults = () => {
       setSaved(false)
+      setWindowsDirty(true)
       setArmed(true)
       setIdleMinutes(30)
       setWarningSeconds(60)
@@ -1267,6 +1295,7 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
      */
     const editWindow = (index, patch) => {
       setSaved(false)
+      setWindowsDirty(true)
       setWindows((current) =>
         current.map((entry, at) => {
           if (at !== index) return entry
@@ -1505,6 +1534,7 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
                 disabled: busy,
                 onClick: () => {
                   setSaved(false)
+                  setWindowsDirty(true)
                   setWindows((current) => current.filter((_window, at) => at !== index))
                 },
               },
@@ -1524,6 +1554,7 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
               disabled: busy,
               onClick: () => {
                 setSaved(false)
+                setWindowsDirty(true)
                 setWindows((current) => [...current, { start: '23:00', end: '07:00', repeat: 'daily', persistent: true, enabled: true }])
               },
             },
@@ -1566,13 +1597,20 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
               !Number.isFinite(Number(closeLeadSeconds)) ||
               !(Number(closeLeadSeconds) >= 3) ||
               Number(closeLeadSeconds) > 60,
-            onClick: () =>
-              save({
-                windows,
+            onClick: () => {
+              const patch = {
                 idleMinutes: Number(idleMinutes),
                 warningSeconds: Number(warningSeconds),
                 closeLeadSeconds: Math.floor(Number(closeLeadSeconds)),
-              }),
+                armed,
+                keepAwakeInWindow,
+              }
+              // Send the window list only after a local edit. Otherwise a
+              // mounted Settings page would overwrite enabled flags changed by
+              // the title-bar picker with its older draft.
+              if (windowsDirty) patch.windows = windows
+              save(patch)
+            },
           },
           t('action.save'),
         ),

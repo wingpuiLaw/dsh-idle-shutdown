@@ -130,6 +130,14 @@ export const WAKE_GUARD_FILES = [
 ]
 
 /**
+ * All-day mode has no natural window end. Hold the request in long leases and
+ * renew well before the lease expires, so no idle-sleep gap appears between
+ * renewals.
+ */
+export const ALL_DAY_KEEP_AWAKE_HOLD_MS = 6 * 60 * 60_000
+export const ALL_DAY_KEEP_AWAKE_RENEW_MS = 60 * 60_000
+
+/**
  * How long before the hand-over the wake guard is started.
  *
  * Starting the guard costs about 1.7 s here (WMI creation, PowerShell start,
@@ -2068,13 +2076,16 @@ export function apply(ctx, rawConfig) {
       Number.isFinite(Number(options.hostPid)) && Number(options.hostPid) > 0 ? Math.floor(Number(options.hostPid)) : 0
     writeFileSync(script, keepAwakeScript(), 'utf8')
     const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    // Paths go into a batch file: double percent signs so cmd.exe does not
+    // expand a literal %NAME% in a configured state directory.
+    const batchPath = (value) => String(value).replace(/%/g, '%%')
     const suffix =
-      `-Seconds ${Math.max(1, Math.floor(holdSeconds))} -Marker "${marker}"` +
-      (stopFile === null ? '' : ` -StopFile "${stopFile}"`) +
+      `-Seconds ${Math.max(1, Math.floor(holdSeconds))} -Marker "${batchPath(marker)}"` +
+      (stopFile === null ? '' : ` -StopFile "${batchPath(stopFile)}"`) +
       (hostPid > 0 ? ` -HostPid ${hostPid}` : '')
     const lines = [
       '@echo off',
-      `"${powershell}" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "${script}" ${suffix}`,
+      `"${batchPath(powershell)}" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "${batchPath(script)}" ${suffix}`,
     ]
     writeFileSync(wrapper, `${lines.join('\r\n')}\r\n`, 'utf8')
     return { dir, script, wrapper, wrapperName: names.wrapper, marker, stopFile }
@@ -2197,14 +2208,22 @@ export function apply(ctx, rawConfig) {
     }
     const now = new Date()
     const nowMs = now.getTime()
+    const windows = currentWindows()
+    if (windows.length === 0) {
+      return {
+        end: nowMs + ALL_DAY_KEEP_AWAKE_HOLD_MS,
+        kind: 'all-day',
+        reason: 'all day',
+      }
+    }
     if (gate.inWindow && gate.active !== null) {
       const end = windowEndInstant(gate.active, now).getTime()
-      if (end > nowMs) return { end, reason: `${gate.active.start}-${gate.active.end}` }
+      if (end > nowMs) return { end, kind: 'window', reason: `${gate.active.start}-${gate.active.end}` }
     }
     // Daily/count windows only hold while open; a one-shot window also holds
     // while its single upcoming occurrence is still ahead.
     let best = null
-    for (const window of currentWindows()) {
+    for (const window of windows) {
       if (window.repeat !== 'once' || window.used === true) continue
       if (window.enabled === false) continue
       if (typeof window.skipUntil === 'string' && Date.parse(window.skipUntil) > nowMs) continue
@@ -2213,7 +2232,11 @@ export function apply(ctx, rawConfig) {
       if (interval.end.getTime() <= nowMs) continue
       if (interval.start.getTime() <= nowMs) continue
       if (best === null || interval.end.getTime() < best.end) {
-        best = { end: interval.end.getTime(), reason: `once ${window.date} ${window.start}-${window.end}` }
+        best = {
+          end: interval.end.getTime(),
+          kind: 'once',
+          reason: `once ${window.date} ${window.start}-${window.end}`,
+        }
       }
     }
     return best
@@ -2241,6 +2264,7 @@ export function apply(ctx, rawConfig) {
     if (windowKeeperBusy) return
     const targetEnd = target.end
     const targetReason = target.reason
+    const targetKind = target.kind
     const hold = Math.max(1, Math.ceil((targetEnd - Date.now()) / 1000) + KEEP_AWAKE_MARGIN_SECONDS)
     const generation = windowKeeperGeneration
     windowKeeperBusy = true
@@ -2249,6 +2273,7 @@ export function apply(ctx, rawConfig) {
       starting: true,
       targetEnd: iso(targetEnd),
       reason: targetReason,
+      kind: targetKind,
       at: iso(Date.now()),
     }
     const stopFile = join(ownedDir(), WINDOW_KEEP_AWAKE_STOP)
@@ -2291,6 +2316,7 @@ export function apply(ctx, rawConfig) {
           marker: guard.marker,
           stopFile,
           reason: targetReason,
+          kind: targetKind,
         }
         state.keepAwake = {
           active: true,
@@ -2300,6 +2326,7 @@ export function apply(ctx, rawConfig) {
           startedAt: iso(windowKeeper.startedAt),
           targetEnd: iso(targetEnd),
           reason: targetReason,
+          kind: targetKind,
         }
         logLine(`window keep-awake armed: ${guard.how} for ${hold}s until ${iso(targetEnd)} (${targetReason})`)
         writeState()
@@ -2334,6 +2361,14 @@ export function apply(ctx, rawConfig) {
     }
     if (windowKeeperBusy) return
     const desiredEnd = target.end
+    if (
+      windowKeeper !== null &&
+      target.kind === 'all-day' &&
+      windowKeeper.kind === 'all-day' &&
+      windowKeeper.targetEnd - Date.now() > ALL_DAY_KEEP_AWAKE_RENEW_MS
+    ) {
+      return
+    }
     if (windowKeeper !== null && windowKeeper.targetEnd === desiredEnd) return
     if (windowKeeper !== null) stopWindowKeeper('window end changed')
     startWindowKeeper(target)
@@ -2489,6 +2524,10 @@ export function apply(ctx, rawConfig) {
     }
 
     await consumeFiredWindow(committing.window)
+    // A consumed window may no longer be a keep-awake target (a once row is now
+    // used, a counted row may be exhausted). Release/refresh the long-lived
+    // guard before the final hand-over.
+    syncWindowKeeper()
 
     // The wake guard was started a few seconds earlier; here it must have
     // confirmed, because the command that follows may outlive this process.
@@ -2509,6 +2548,7 @@ export function apply(ctx, rawConfig) {
       log(`DRY RUN: would run the ${config.action} now`)
       logLine(`dry run: ${plan.program} ${plan.args.join(' ')} (not executed)`)
       pending = null
+      syncWindowKeeper()
       writeState({ dryRunTriggered: true }, true)
       return
     }
@@ -2524,6 +2564,8 @@ export function apply(ctx, rawConfig) {
         state.lastError = `the system refused the ${config.action} action`
         warn(state.lastError)
         logLine('power command refused; DSH left running')
+        pending = null
+        syncWindowKeeper()
         writeState(undefined, true)
         return
       }
@@ -2546,6 +2588,8 @@ export function apply(ctx, rawConfig) {
       state.lastError = `the system refused the ${config.action} action`
       warn(state.lastError)
       logLine('power action refused; DSH left running')
+      pending = null
+      syncWindowKeeper()
       writeState(undefined, true)
       return
     }
@@ -2564,6 +2608,7 @@ export function apply(ctx, rawConfig) {
         logLine('the power action did not happen (aborted outside the plugin); the countdown was dropped')
         log('the shutdown was aborted outside the plugin; the countdown was dropped')
         reschedule()
+        syncWindowKeeper()
         writeState(undefined, true)
       },
       Math.max(6_000, committing.dueAt - Date.now() + 12_000),
@@ -3359,10 +3404,17 @@ export function apply(ctx, rawConfig) {
   }
 
   const stopMonitoring = (reason) => {
-    clearSchedules()
-    if (state.monitoring) log(`monitoring stopped: ${reason}`)
-    if (state.monitoring) logLine(`monitoring stopped: ${reason}`)
+    const wasMonitoring = state.monitoring
+    if (wasMonitoring) log(`monitoring stopped: ${reason}`)
+    // Flip the flag first: cancelPending() calls reschedule()/flushSoon(), and
+    // those must see the monitor as already stopped instead of restarting
+    // timers or recursively calling stopMonitoring while we tear down.
     state.monitoring = false
+    if (pending !== null && pending.phase === 'countdown') {
+      cancelPending(reason ? `monitoring stopped: ${reason}` : 'monitoring stopped')
+    }
+    clearSchedules()
+    if (wasMonitoring) logLine(`monitoring stopped: ${reason}`)
     unbindEvents()
     stopWindowKeeper(reason ?? 'monitoring stopped')
     state.lastMonitoring = { ...(state.lastMonitoring ?? {}), stoppedAt: iso(Date.now()), reason }
