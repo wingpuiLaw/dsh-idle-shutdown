@@ -60,6 +60,8 @@ window.__ModuleLoader__.load({
    the armed switch an accent and dim the disarmed one instead. */
 body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'] { color: var(--dsw-alias-state-business-primary, var(--dsw-alias-link, #7aaaff)); }
 body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='false'] { color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary, #aab1b9)); }
+.isw-titlebar[data-warn='true'] { color: var(--dsw-alias-state-warn-primary); }
+body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-warn='true'] { color: var(--dsw-alias-state-warn-primary); }
 /* The phase shown while the countdown is already in the system hands. */
 .isw-titlebar-fill {
   position: absolute;
@@ -141,6 +143,8 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='false'] { co
       'timing.warningHint': '倒计时期间标题栏按钮会变成撤销按钮，点击可取消或跳过本时间段。',
       'timing.grace': '最后几秒交给系统（不可撤销）',
       'timing.graceHint': '倒计时最后 N 秒会交给系统关机命令，这几秒无法撤销，用来保证 DSH 关闭后关机仍然发生；默认 3 秒。',
+      'timing.keepAwake': '等待触发时阻止系统自动休眠',
+      'timing.keepAwakeHint': '开启后，在有效时间段内、以及已设置的“仅一次”生效前，保持系统不因空闲而睡眠（不点亮屏幕）。合盖或手动睡眠仍可能让系统休眠；当前仅在 Windows 生效。',
       'windows.note.inert': '已失效，重新选择即激活',
       'windows.reactivatePick': '已失效：重新选择重复方式即可重新激活',
       'windows.add': '添加时间段',
@@ -149,15 +153,15 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='false'] { co
       'windows.end': '结束',
       'windows.repeat': '重复',
       'windows.repeat.daily': '每天',
-      'windows.repeat.today': '仅今天',
+      'windows.repeat.once': '仅一次',
       'windows.repeat.count': '限次数',
       'windows.count': '次数',
       'windows.persist.persistent': '持久',
       'windows.persist.temporary': '临时',
-      'windows.persist.dailyForced': '「每天」固定为持久；改成「今天」或「限次数」后可选临时/持久',
-      'windows.note.today': '仅在 {date} 生效',
+      'windows.persist.dailyForced': '「每天」固定为持久；改成「仅一次」或「限次数」后可选临时/持久',
+      'windows.note.once': '仅一次：{from} → {to}',
       'windows.note.count': '还剩 {remaining} 次',
-      'windows.note.used': '今天已执行',
+      'windows.note.used': '已执行过',
       'windows.note.skipped': '本次已跳过，直到 {until}',
       'windows.note.temporary': '执行一次后自动删除',
       'windows.note.persistent': '执行后保留在列表中',
@@ -172,6 +176,8 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='false'] { co
       'status.busy': '有活跃对话',
       'status.window.yes': '在时间段内',
       'status.window.no': '不在时间段内',
+      'status.stale': '没有可触发的时间段',
+      'status.staleHint': '已开启，但所有时间段都已失效或没有未来可触发的一轮；请重新设置重复方式。',
       'status.next': '下一个时间段在 {minutes} 分钟后开始',
       'status.pending': '倒计时进行中：{seconds} 秒后{action}',
       'status.switchOff': '开关关闭：不会执行任何操作',
@@ -217,6 +223,8 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='false'] { co
       'timing.warningHint': 'While it runs, the title-bar button becomes the undo button for cancelling or skipping this window.',
       'timing.grace': 'Final seconds owned by the system',
       'timing.graceHint': 'The last N seconds run inside the system shutdown command, so they can no longer be undone; that is what keeps the action alive once DSH is closed. Default 3 s.',
+      'timing.keepAwake': 'Prevent idle sleep while waiting to act',
+      'timing.keepAwakeHint': 'Hold the system awake while an eligible window is open or a one-shot occurrence is waiting to start (without lighting the display). Closing the lid or sleeping manually can still suspend it; currently Windows only.',
       'windows.note.inert': 'inactive - pick a repeat type to re-activate',
       'windows.reactivatePick': 'Inactive: pick a repeat type to re-activate it',
       'windows.hint': 'The action can only fire inside these ranges. Write an overnight range directly, such as 23:00 to 07:00. No range means all day.',
@@ -226,15 +234,15 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='false'] { co
       'windows.end': 'End',
       'windows.repeat': 'Repeat',
       'windows.repeat.daily': 'Every day',
-      'windows.repeat.today': 'Today only',
+      'windows.repeat.once': 'Once',
       'windows.repeat.count': 'Limited times',
       'windows.count': 'Times',
       'windows.persist.persistent': 'Persistent',
       'windows.persist.temporary': 'Temporary',
-      'windows.persist.dailyForced': 'A daily window is always persistent; switch to Today or Limited times to choose.',
-      'windows.note.today': 'Only on {date}',
+      'windows.persist.dailyForced': 'A daily window is always persistent; switch to Once or Limited times to choose.',
+      'windows.note.once': 'Once: {from} → {to}',
       'windows.note.count': '{remaining} use(s) left',
-      'windows.note.used': 'Already used today',
+      'windows.note.used': 'Already used',
       'windows.note.skipped': 'Skipped until {until}',
       'windows.note.temporary': 'Removed after it fires once',
       'windows.note.persistent': 'Kept after it fires',
@@ -249,6 +257,8 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='false'] { co
       'status.busy': 'conversation active',
       'status.window.yes': 'inside a window',
       'status.window.no': 'outside every window',
+      'status.stale': 'no window can fire',
+      'status.staleHint': 'The switch is on, but every window is expired or has no future occurrence; pick a repeat type again to re-activate it.',
       'status.next': 'the next window opens in {minutes} min',
       'status.pending': 'countdown running: {action} in {seconds}s',
       'status.switchOff': 'switch off: nothing will happen',
@@ -429,6 +439,7 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='false'] { co
       const parts = [snapshot.active ? t('status.busy') : t('status.idle')]
       parts.push(snapshot.inWindow ? t('status.window.yes') : t('status.window.no'))
       if (!snapshot.armed) parts.push(t('status.switchOff'))
+      if (snapshot.windowsStale) parts.push(t('status.stale'))
       if (snapshot.pending) {
         parts.push(t('status.pending').replace('{seconds}', String(snapshot.pending.remainingSeconds)).replace('{action}', actionLabel(t, snapshot.pending.action)))
       }
@@ -499,6 +510,7 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='false'] { co
       const committing = pending !== null && !canCancel
       const mode = canCancel ? 'undo' : 'switch'
       const on = snapshot?.armed === true
+      const windowsStale = snapshot?.windowsStale === true
 
       // The stream only moves on state changes, so the final seconds get a local
       // tick: the progress (and any remaining-seconds text) keeps moving without
@@ -571,6 +583,7 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='false'] { co
             'data-mode': mode,
             'data-committing': committing ? 'true' : 'false',
             'data-open': menuOpen ? 'true' : 'false',
+            'data-warn': windowsStale && on && mode === 'switch' ? 'true' : 'false',
             'aria-pressed': mode === 'switch' ? on : menuOpen,
             'aria-label': mode === 'switch' ? t('switch.label') : t('undo.undo'),
             title: caption,
@@ -857,6 +870,7 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
     const [warningSeconds, setWarningSeconds] = React.useState(60)
     // The last seconds belong to the OS command itself: they cannot be undone.
     const [closeLeadSeconds, setCloseLeadSeconds] = React.useState(3)
+    const [keepAwakeInWindow, setKeepAwakeInWindow] = React.useState(true)
     const [error, setError] = React.useState(null)
     const [saved, setSaved] = React.useState(false)
     const [busy, setBusy] = React.useState(false)
@@ -864,6 +878,8 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
     const applyStatus = React.useCallback((next) => {
       setSnapshot(next)
       setArmed(next.armed === true)
+      const timing = next.config ?? {}
+      if (typeof timing.keepAwakeInWindow === 'boolean') setKeepAwakeInWindow(timing.keepAwakeInWindow)
       setError(null)
     }, [])
 
@@ -875,6 +891,7 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
       if (Number.isFinite(Number(timing.idleMinutes))) setIdleMinutes(Number(timing.idleMinutes))
       if (Number.isFinite(Number(timing.warningSeconds))) setWarningSeconds(Number(timing.warningSeconds))
       if (Number.isFinite(Number(timing.closeLeadSeconds))) setCloseLeadSeconds(Number(timing.closeLeadSeconds))
+      if (typeof timing.keepAwakeInWindow === 'boolean') setKeepAwakeInWindow(timing.keepAwakeInWindow)
       setError(null)
     }, [])
 
@@ -940,6 +957,7 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
       setIdleMinutes(30)
       setWarningSeconds(60)
       setCloseLeadSeconds(3)
+      setKeepAwakeInWindow(true)
       setWindows([{ start: '23:00', end: '07:00', repeat: 'daily', persistent: true }])
     }
 
@@ -968,6 +986,7 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
       if (!snapshot.inWindow && typeof snapshot.opensInMinutes === 'number') {
         statusLines.push(t('status.next').replace('{minutes}', String(snapshot.opensInMinutes)))
       }
+      if (snapshot.windowsStale) statusLines.push(t('status.staleHint'))
       if (snapshot.pending) {
         statusLines.push(
           t('status.pending').replace('{seconds}', String(snapshot.pending.remainingSeconds)).replace('{action}', actionLabel(t, snapshot.pending.action)),
@@ -976,23 +995,78 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
       statusLines.push(`${t('status.idle')}: ${snapshot.idleSeconds}s`)
     }
 
+    const pad2 = (value) => String(value).padStart(2, '0')
+    const localDateKey = (date) =>
+      `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+    const parseDateKey = (key) => {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key ?? ''))
+      if (match === null) return null
+      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+      return date.getFullYear() === Number(match[1]) &&
+        date.getMonth() === Number(match[2]) - 1 &&
+        date.getDate() === Number(match[3])
+        ? date
+        : null
+    }
+    const parseHM = (value) => {
+      const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value ?? ''))
+      return match === null ? null : [Number(match[1]), Number(match[2])]
+    }
+    /** End of the occurrence that starts on `dateKey` (mirrors the Host). */
+    const occurrenceEnd = (window, dateKey) => {
+      const base = parseDateKey(dateKey)
+      const start = parseHM(window.start)
+      const end = parseHM(window.end)
+      if (base === null || start === null || end === null) return null
+      const startAt = new Date(base.getTime())
+      startAt.setHours(start[0], start[1], 0, 0)
+      const endAt = new Date(base.getTime())
+      endAt.setHours(end[0], end[1], 0, 0)
+      if (endAt.getTime() <= startAt.getTime()) endAt.setDate(endAt.getDate() + 1)
+      return endAt
+    }
+    const repeatOf = (window) => (window.repeat === 'today' ? 'once' : window.repeat)
+    /** Next/current occurrence's start date, the alarm-like anchor. */
+    const nextOccurrenceKey = (window, now = new Date()) => {
+      const base = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      for (const offset of [-1, 0, 1]) {
+        const day = new Date(base.getTime())
+        day.setDate(day.getDate() + offset)
+        const key = localDateKey(day)
+        const end = occurrenceEnd(window, key)
+        if (end !== null && end.getTime() > now.getTime()) return key
+      }
+      return localDateKey(base)
+    }
+
     const windowNote = (window) => {
       const notes = []
-      if (window.repeat === 'today') notes.push(t('windows.note.today').replace('{date}', window.date ?? ''))
-      if (window.repeat === 'count') notes.push(t('windows.note.count').replace('{remaining}', String(window.remaining ?? 0)))
-      if (window.repeat === 'today' && window.used) notes.push(t('windows.note.used'))
+      const repeat = repeatOf(window)
+      if (repeat === 'once') {
+        const end = occurrenceEnd(window, window.date)
+        if (end !== null) {
+          const from = `${window.date} ${window.start}`
+          const to = `${localDateKey(end)} ${pad2(end.getHours())}:${pad2(end.getMinutes())}`
+          notes.push(t('windows.note.once').replace('{from}', from).replace('{to}', to))
+        }
+      }
+      if (repeat === 'count') notes.push(t('windows.note.count').replace('{remaining}', String(window.remaining ?? 0)))
+      if (repeat === 'once' && window.used) notes.push(t('windows.note.used'))
       if (window.skipUntil) notes.push(t('windows.note.skipped').replace('{until}', new Date(window.skipUntil).toLocaleString()))
       notes.push(window.persistent ? t('windows.note.persistent') : t('windows.note.temporary'))
       return notes.join(' · ')
     }
 
-    /** Today's local date key, the same `sv-SE` shape the Host stamps. */
-    const todayKey = () => new Date().toLocaleDateString('sv-SE')
-
-    const windowInert = (window) =>
-      (window.repeat === 'today' && (window.used || window.date !== todayKey())) ||
-      (window.repeat === 'count' && (window.remaining ?? 0) <= 0) ||
-      (typeof window.skipUntil === 'string' && Date.parse(window.skipUntil) > Date.now())
+    const windowInert = (window) => {
+      const repeat = repeatOf(window)
+      if (repeat === 'once') {
+        if (window.used) return true
+        const end = occurrenceEnd(window, window.date)
+        if (end === null || Date.now() >= end.getTime()) return true
+      }
+      if (repeat === 'count' && (window.remaining ?? 0) <= 0) return true
+      return typeof window.skipUntil === 'string' && Date.parse(window.skipUntil) > Date.now()
+    }
 
     /** A persistent row that still exists but can no longer fire. */
     const windowStale = (window) => window.persistent === true && windowInert(window)
@@ -1000,18 +1074,19 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
     /**
      * Bring an inert row back to life through its own controls.
      *
-     * Re-picking a repeat type is the re-activation: "today" re-stamps today and
-     * clears the used mark, "count" gets a fresh quota, "daily" stays daily with
-     * a fresh baseline, and either way the skip is dropped. This mirrors the
-     * Host's `reactivateWindow`, which is the rule the saved config is
-     * normalized with.
+     * Re-picking a repeat type is the re-activation: "once" anchors to the next/
+     * current occurrence and clears the used mark, "count" gets a fresh quota,
+     * "daily" stays daily with a fresh baseline, and either way the skip is
+     * dropped. This mirrors the Host's `reactivateWindow`, which is the rule the
+     * saved config is normalized with.
      */
     const rearm = (window, repeat, extra = {}) => {
-      const next = { start: window.start, end: window.end, repeat, persistent: true }
-      if (repeat === 'today') {
-        next.date = todayKey()
+      const target = repeat === 'today' ? 'once' : repeat
+      const next = { start: window.start, end: window.end, repeat: target, persistent: true }
+      if (target === 'once') {
+        next.date = nextOccurrenceKey(window, new Date())
         next.used = false
-      } else if (repeat === 'count') {
+      } else if (target === 'count') {
         const wanted = Number(extra.remaining ?? window.remaining ?? 1)
         next.remaining = Math.max(1, Math.floor(Number.isFinite(wanted) ? wanted : 1))
       }
@@ -1029,9 +1104,25 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
       setWindows((current) =>
         current.map((entry, at) => {
           if (at !== index) return entry
-          const repeat = patch.repeat ?? entry.repeat
+          const repeat = patch.repeat === 'today' ? 'once' : (patch.repeat ?? entry.repeat)
           if (entry.persistent === true && windowInert(entry)) return rearm(entry, repeat, patch)
-          return { ...entry, ...patch }
+          const next = { ...entry, ...patch }
+          if (patch.repeat !== undefined) {
+            // A repeat-type change starts a new lifecycle. Anchor a fresh
+            // one-shot to the next/current occurrence; never reuse a stale date
+            // belonging to another repeat type.
+            if (repeat === 'once' && repeatOf(entry) !== 'once') {
+              next.date = nextOccurrenceKey({ ...entry, ...patch }, new Date())
+              next.used = false
+            }
+            if (repeat === 'count' && next.remaining === undefined) next.remaining = 1
+            if (repeat === 'once' || repeat === 'daily') delete next.remaining
+            if (repeat !== 'once') {
+              delete next.date
+              delete next.used
+            }
+          }
+          return next
         }),
       )
     }
@@ -1120,6 +1211,37 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
           },
         }),
       ),
+      h(
+        'div',
+        { className: 'isw-row' },
+        h('span', { className: 'isw-label' }, label('timing.keepAwake', '等待触发时阻止系统自动休眠')),
+        h(
+          'button',
+          {
+            type: 'button',
+            role: 'switch',
+            'aria-checked': keepAwakeInWindow,
+            'aria-label': t('timing.keepAwake'),
+            className: 'isw-switch',
+            disabled: busy,
+            onClick: () => {
+              setSaved(false)
+              const next = !keepAwakeInWindow
+              setKeepAwakeInWindow(next)
+              save({ keepAwakeInWindow: next }, { keepDrafts: true })
+            },
+          },
+          h('span', { className: 'isw-knob' }),
+        ),
+      ),
+      h(
+        'p',
+        { className: 'isw-hint' },
+        label(
+          'timing.keepAwakeHint',
+          '开启后，在有效时间段内保持系统不因空闲而睡眠（不点亮屏幕）。合盖或手动睡眠仍可能让系统休眠；当前仅在 Windows 生效。',
+        ),
+      ),
       h('p', { className: 'isw-hint' }, `${t('timing.idleHint')}\n${t('timing.warningHint')}\n${label('timing.graceHint', '倒计时最后 N 秒交给系统关机命令，这几秒无法撤销，用来保证 DSH 关闭后关机仍然发生；默认 3 秒。')}`),
       h('p', { className: 'isw-title' }, t('windows.title')),
       h(
@@ -1169,7 +1291,7 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
                 ? h('option', { value: '' }, label('windows.note.inert', '已失效，重新选择即激活'))
                 : null,
               h('option', { value: 'daily' }, t('windows.repeat.daily')),
-              h('option', { value: 'today' }, t('windows.repeat.today')),
+              h('option', { value: 'once' }, t('windows.repeat.once')),
               h('option', { value: 'count' }, t('windows.repeat.count')),
             ),
             window.repeat === 'count'
