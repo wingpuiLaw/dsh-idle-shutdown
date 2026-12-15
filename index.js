@@ -362,6 +362,7 @@ export function reactivateWindow(window, mode, options = {}) {
     end: window.end,
     repeat: window.repeat,
     persistent: true,
+    enabled: true,
   }
   if (requested === 'daily') {
     next.repeat = 'daily'
@@ -517,6 +518,9 @@ export function normalizeWindows(raw, now = new Date()) {
       end: String(entry.end).trim(),
       repeat,
       persistent,
+      // Per-timer master switch used by the title-bar picker. It is independent
+      // of the global `armed` switch and of the date/quota lifecycle.
+      enabled: entry?.enabled !== false,
       startMinutes: start,
       endMinutes: end,
     }
@@ -589,6 +593,7 @@ function windowInside(window, date) {
  * day/occurrence, and was not skipped by the user.
  */
 function windowEligible(window, date) {
+  if (window.enabled === false) return false
   if (typeof window.skipUntil === 'string' && Date.parse(window.skipUntil) > date.getTime()) return false
   if (typeof window.expiresAt === 'string' && Date.parse(window.expiresAt) <= date.getTime()) return false
   if (window.repeat === 'once') {
@@ -613,6 +618,7 @@ function windowEligible(window, date) {
  * @returns the next opening instant, or `null`.
  */
 function nextOpenInstant(window, now = new Date()) {
+  if (window.enabled === false) return null
   const nowMs = now.getTime()
   const skipUntil = typeof window.skipUntil === 'string' ? Date.parse(window.skipUntil) : Number.NaN
   const expiresAt = typeof window.expiresAt === 'string' ? Date.parse(window.expiresAt) : Number.NaN
@@ -746,6 +752,8 @@ export function serializeWindow(window) {
   }
   if (typeof window.skipUntil === 'string') out.skipUntil = window.skipUntil
   if (typeof window.expiresAt === 'string') out.expiresAt = window.expiresAt
+  // `enabled: true` is the default, so only a disabled row needs to carry it.
+  if (window.enabled === false) out.enabled = false
   return out
 }
 
@@ -950,6 +958,8 @@ export const Config = Schema?.object({
       // turns it into the one-shot `once`.
       repeat: Schema.union([...REPEATS, 'today']).default('daily'),
       persistent: Schema.boolean().default(true),
+      // Per-timer switch selected by the title-bar picker.
+      enabled: Schema.boolean().default(true),
       remaining: Schema.number().default(1),
       date: Schema.string().default(''),
       used: Schema.boolean().default(false),
@@ -2196,6 +2206,7 @@ export function apply(ctx, rawConfig) {
     let best = null
     for (const window of currentWindows()) {
       if (window.repeat !== 'once' || window.used === true) continue
+      if (window.enabled === false) continue
       if (typeof window.skipUntil === 'string' && Date.parse(window.skipUntil) > nowMs) continue
       const interval = occurrenceInterval(window, window.date)
       if (interval === null) continue
@@ -2917,7 +2928,7 @@ export function apply(ctx, rawConfig) {
           : window.repeat === 'count'
             ? `x${window.remaining ?? 0}`
             : 'daily'
-      return `${window.start}-${window.end}[${repeat},${window.persistent ? 'persistent' : 'temporary'}]`
+      return `${window.start}-${window.end}[${repeat},${window.persistent ? 'persistent' : 'temporary'}${window.enabled === false ? ',off' : ''}]`
     }
     const lines = [
       `switch=${armed ? 'on' : 'off'} monitoring=${state.monitoring ? 'running' : 'stopped'} action=${config.action} dryRun=${config.dryRun}`,

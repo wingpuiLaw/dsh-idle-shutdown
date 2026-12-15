@@ -341,6 +341,33 @@ check('windows: a temporary window carries a lifecycle', typeof serializedCount.
 const serializedOnce = serializeWindow(normalized[2])
 equal('windows: legacy today becomes once and is stamped with the local date', [serializedOnce.start, serializedOnce.repeat, serializedOnce.date, serializedOnce.used], ['10:00', 'once', '2026-01-15', false])
 
+// Per-timer enabled switch (selected by the title-bar picker).
+equal('enabled: defaults to true', normalized[0].enabled, true)
+const disabledDaily = normalizeWindows([{ start: '10:00', end: '11:00', repeat: 'daily', enabled: false }], at(9, 0))
+equal('enabled: a disabled window is never active', activeWindow(disabledDaily, at(10, 30)), null)
+equal('enabled: a disabled window has no next opening', windowStateAt(at(10, 30), disabledDaily).opensInMinutes, null)
+equal('enabled: a disabled row serializes its switch', serializeWindow(disabledDaily[0]).enabled, false)
+equal('enabled: the default true is omitted from the serialized row', serializeWindow(normalized[0]).enabled, undefined)
+equal(
+  'enabled: another enabled window still fires beside a disabled one',
+  activeWindow(
+    normalizeWindows(
+      [
+        { start: '09:00', end: '10:00', repeat: 'daily', enabled: false },
+        { start: '09:00', end: '10:00', repeat: 'daily' },
+      ],
+      at(9, 0),
+    ),
+    at(9, 30),
+  )?.enabled,
+  true,
+)
+equal(
+  'reactivate: a re-activated row is enabled again',
+  reactivateWindow(disabledDaily[0], 'daily', { now: at(9, 0) }).enabled,
+  true,
+)
+
 const overnight = normalizeWindows([{ start: '23:00', end: '07:00' }])
 equal('window: 23:30 is inside the overnight range', windowStateAt(at(23, 30), overnight).inWindow, true)
 equal('window: 02:00 is inside the overnight range', windowStateAt(at(2, 0), overnight).inWindow, true)

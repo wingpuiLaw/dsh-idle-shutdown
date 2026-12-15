@@ -78,6 +78,7 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
 .isw-titlebar[disabled] { cursor: default; opacity: 0.6; }
 .isw-popover {
   position: fixed;
+  --isw-caption: var(--dsh-windows-titlebar-height, 40px);
   top: calc(var(--isw-caption) + 6px);
   right: calc(var(--isw-caption) * 3.45);
   width: 260px;
@@ -110,6 +111,14 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
 .isw-popover button:hover { background: var(--dsw-alias-bg-layer-2); }
 .isw-popover button[data-primary='true'] { border-color: var(--dsw-alias-state-warn-primary); }
 .isw-popover button:disabled { opacity: 0.5; cursor: default; }
+.isw-error { font-size: 12px; color: var(--dsw-alias-state-error-primary); }
+.isw-picker-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; margin: 0 0 8px; }
+.isw-picker-row { display: flex; align-items: flex-start; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+.isw-picker-row:hover { background: var(--dsw-alias-bg-layer-2); }
+.isw-picker-row input { margin: 2px 0 0; accent-color: var(--dsw-alias-brand-primary); }
+.isw-picker-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.isw-picker-title { font-size: 12px; color: var(--dsw-alias-label-primary); }
+.isw-picker-note { font-size: 11px; color: var(--dsw-alias-label-secondary); }
 `
 
     const zh = {
@@ -120,7 +129,7 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
       'switch.on': '已开启',
       'switch.off': '已关闭',
       'titlebar.on': '空闲关机：已开启。点击关闭。',
-      'titlebar.off': '空闲关机：已关闭。点击开启。',
+      'titlebar.off': '空闲关机：已关闭。点击选择要开启的定时。',
       'undo.title': '即将关机',
       'undo.body': '将在 {seconds} 秒后关闭 DSH 并{action}。',
       'undo.cancel': '撤销此次关机',
@@ -166,6 +175,15 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
       'windows.note.temporary': '执行一次后自动删除',
       'windows.note.persistent': '执行后保留在列表中',
       'windows.empty': '当前没有时间段：全天生效。',
+      'windows.enabled': '启用',
+      'windows.note.disabled': '已关闭',
+      'picker.title': '选择要开启的定时',
+      'picker.body': '可以多选；未勾选的定时不会被启用。',
+      'picker.confirm': '开启已选定时',
+      'picker.empty': '没有配置时间段；开启后全天生效。',
+      'picker.required': '至少选择一个定时。',
+      'picker.reactivate': '已失效，勾选后会重新激活',
+      'picker.error': '开启失败',
       'action.save': '保存',
       'action.reset': '还原',
       'action.cancel': '取消',
@@ -201,7 +219,7 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
       'switch.on': 'On',
       'switch.off': 'Off',
       'titlebar.on': 'Idle shutdown: on. Click to turn off.',
-      'titlebar.off': 'Idle shutdown: off. Click to turn on.',
+      'titlebar.off': 'Idle shutdown: off. Click to choose timers to turn on.',
       'undo.title': 'Shutdown pending',
       'undo.body': 'DSH will quit and {action} in {seconds}s.',
       'undo.cancel': 'Cancel this shutdown',
@@ -247,6 +265,15 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
       'windows.note.temporary': 'Removed after it fires once',
       'windows.note.persistent': 'Kept after it fires',
       'windows.empty': 'No windows: the action may fire all day.',
+      'windows.enabled': 'Enabled',
+      'windows.note.disabled': 'Off',
+      'picker.title': 'Choose timers to turn on',
+      'picker.body': 'Select one or more; unchecked timers stay off.',
+      'picker.confirm': 'Turn on selected',
+      'picker.empty': 'No timers configured; turning on enables all day.',
+      'picker.required': 'Select at least one timer.',
+      'picker.reactivate': 'Expired; checking it re-activates it',
+      'picker.error': 'Could not turn on',
       'action.save': 'Save',
       'action.reset': 'Reset',
       'action.cancel': 'Cancel',
@@ -384,6 +411,91 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
       return payload.state
     }
 
+    // -- shared timer helpers (title-bar picker and Settings page) -----------
+    /** The power glyph of the switch state. */
+    const pad2 = (value) => String(value).padStart(2, '0')
+    const localDateKey = (date) =>
+      `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+    const parseDateKey = (key) => {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key ?? ''))
+      if (match === null) return null
+      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+      return date.getFullYear() === Number(match[1]) &&
+        date.getMonth() === Number(match[2]) - 1 &&
+        date.getDate() === Number(match[3])
+        ? date
+        : null
+    }
+    const parseHM = (value) => {
+      const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value ?? ''))
+      return match === null ? null : [Number(match[1]), Number(match[2])]
+    }
+    /** End of the occurrence that starts on `dateKey` (mirrors the Host). */
+    const occurrenceEnd = (window, dateKey) => {
+      const base = parseDateKey(dateKey)
+      const start = parseHM(window.start)
+      const end = parseHM(window.end)
+      if (base === null || start === null || end === null) return null
+      const startAt = new Date(base.getTime())
+      startAt.setHours(start[0], start[1], 0, 0)
+      const endAt = new Date(base.getTime())
+      endAt.setHours(end[0], end[1], 0, 0)
+      if (endAt.getTime() <= startAt.getTime()) endAt.setDate(endAt.getDate() + 1)
+      return endAt
+    }
+    const repeatOf = (window) => (window.repeat === 'today' ? 'once' : window.repeat)
+    /** Next/current occurrence's start date, the alarm-like anchor. */
+    const nextOccurrenceKey = (window, now = new Date()) => {
+      const base = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      for (const offset of [-1, 0, 1]) {
+        const day = new Date(base.getTime())
+        day.setDate(day.getDate() + offset)
+        const key = localDateKey(day)
+        const end = occurrenceEnd(window, key)
+        if (end !== null && end.getTime() > now.getTime()) return key
+      }
+      return localDateKey(base)
+    }
+    const windowInert = (window) => {
+      const repeat = repeatOf(window)
+      if (repeat === 'once') {
+        if (window.used) return true
+        const end = occurrenceEnd(window, window.date)
+        if (end === null || Date.now() >= end.getTime()) return true
+      }
+      if (repeat === 'count' && (window.remaining ?? 0) <= 0) return true
+      return typeof window.skipUntil === 'string' && Date.parse(window.skipUntil) > Date.now()
+    }
+    /** A persistent row that still exists but can no longer fire. */
+    const windowStale = (window) => window.persistent === true && windowInert(window)
+    /**
+     * Bring an inert row back to life through its own controls.
+     *
+     * Re-picking a repeat type is the re-activation: "once" anchors to the next/
+     * current occurrence and clears the used mark, "count" gets a fresh quota,
+     * "daily" stays daily with a fresh baseline, and either way the skip is
+     * dropped. This mirrors the Host's `reactivateWindow`.
+     */
+    const rearm = (window, repeat, extra = {}) => {
+      const target = repeat === 'today' ? 'once' : repeat
+      const next = { start: window.start, end: window.end, repeat: target, persistent: true, enabled: true }
+      if (target === 'once') {
+        next.date = nextOccurrenceKey(window, new Date())
+        next.used = false
+      } else if (target === 'count') {
+        const wanted = Number(extra.remaining ?? window.remaining ?? 1)
+        next.remaining = Math.max(1, Math.floor(Number.isFinite(wanted) ? wanted : 1))
+      }
+      return next
+    }
+    /** Short repeat label for a timer row in the title-bar picker. */
+    const repeatLabel = (t, window) => {
+      const repeat = repeatOf(window)
+      if (repeat === 'once') return `${t('windows.repeat.once')}${window.date ? ` ${window.date}` : ''}`
+      if (repeat === 'count') return `${t('windows.repeat.count')} ${window.remaining ?? 0}`
+      return t('windows.repeat.daily')
+    }
+
     /** The power glyph of the switch state. */
     function PowerGlyph({ on }) {
       return h(
@@ -454,6 +566,9 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
       const [snapshot, setSnapshot] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
       const [menuOpen, setMenuOpen] = React.useState(false)
+      const [picker, setPicker] = React.useState(null)
+      const [pickerError, setPickerError] = React.useState(null)
+      const pickerOpen = picker !== null
       const notifiedRef = React.useRef(null)
 
       // One shared long-poll stream feeds this switch and the Settings page.
@@ -483,16 +598,21 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
         }
       }, [snapshot, t])
 
-      // Close the menu on an outside press or Escape.
+      // Close the undo menu or the timer picker on an outside press or Escape.
       React.useEffect(() => {
-        if (!menuOpen) return
+        if (!menuOpen && !pickerOpen) return
+        const close = () => {
+          setMenuOpen(false)
+          setPicker(null)
+          setPickerError(null)
+        }
         const onDown = (event) => {
           if (event.target instanceof Element && event.target.closest('.isw-popover') !== null) return
           if (event.target instanceof Element && event.target.closest('.isw-titlebar') !== null) return
-          setMenuOpen(false)
+          close()
         }
         const onKey = (event) => {
-          if (event.key === 'Escape') setMenuOpen(false)
+          if (event.key === 'Escape') close()
         }
         document.addEventListener('mousedown', onDown)
         document.addEventListener('keydown', onKey)
@@ -500,7 +620,7 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
           document.removeEventListener('mousedown', onDown)
           document.removeEventListener('keydown', onKey)
         }
-      }, [menuOpen])
+      }, [menuOpen, pickerOpen])
 
       const styleElement = React.useMemo(() => h('style', null, TITLE_CSS), [])
       const pending = snapshot?.pending ?? null
@@ -511,6 +631,15 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
       const mode = canCancel ? 'undo' : 'switch'
       const on = snapshot?.armed === true
       const windowsStale = snapshot?.windowsStale === true
+
+      // A picker only belongs to the off → on transition. If another client or
+      // the Host turns the switch on / starts a countdown, drop the draft.
+      React.useEffect(() => {
+        if (on || pending !== null) {
+          setPicker(null)
+          setPickerError(null)
+        }
+      }, [on, pending])
 
       // The stream only moves on state changes, so the final seconds get a local
       // tick: the progress (and any remaining-seconds text) keeps moving without
@@ -533,12 +662,56 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
       }, [canCancel])
 
       const toggleSwitch = async () => {
-        if (busy || snapshot === null) return
+        if (busy || snapshot === null || !on) return
         setBusy(true)
         try {
-          setSnapshot(await writeState({ armed: !on }))
+          setSnapshot(await writeState({ armed: false }))
         } catch {
           // Keep showing the last known truth.
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      /** Off → on opens a multi-select of the configured timers. */
+      const openPicker = () => {
+        if (busy || snapshot === null) return
+        setMenuOpen(false)
+        setPickerError(null)
+        setPicker((snapshot.windows ?? []).map((window) => ({ ...window, enabled: window.enabled !== false })))
+      }
+
+      const togglePicked = (index) => {
+        setPickerError(null)
+        setPicker((current) =>
+          current === null
+            ? current
+            : current.map((window, at) =>
+                at === index ? { ...window, enabled: window.enabled === false } : window,
+              ),
+        )
+      }
+
+      const confirmPicker = async () => {
+        if (busy || picker === null) return
+        if (picker.length > 0 && !picker.some((window) => window.enabled !== false)) {
+          setPickerError(t('picker.required'))
+          return
+        }
+        setBusy(true)
+        setPickerError(null)
+        try {
+          // Selecting a row that has already expired acts like re-activating it
+          // from Settings: a new occurrence / quota is issued before arming.
+          const windows = picker.map((window) => {
+            if (window.enabled === false) return window
+            return windowInert(window) ? rearm(window, repeatOf(window)) : window
+          })
+          const patch = picker.length === 0 ? { armed: true } : { armed: true, windows }
+          setSnapshot(await writeState(patch))
+          setPicker(null)
+        } catch (reason) {
+          setPickerError(`${t('picker.error')}: ${reason instanceof Error ? reason.message : String(reason)}`)
         } finally {
           setBusy(false)
         }
@@ -582,7 +755,7 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
             'data-on': on ? 'true' : 'false',
             'data-mode': mode,
             'data-committing': committing ? 'true' : 'false',
-            'data-open': menuOpen ? 'true' : 'false',
+            'data-open': menuOpen || pickerOpen ? 'true' : 'false',
             'data-warn': windowsStale && on && mode === 'switch' ? 'true' : 'false',
             'aria-pressed': mode === 'switch' ? on : menuOpen,
             'aria-label': mode === 'switch' ? t('switch.label') : t('undo.undo'),
@@ -590,7 +763,11 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
             disabled: busy || snapshot === null,
             onClick: () => {
               if (mode === 'undo') setMenuOpen((open) => !open)
-              else toggleSwitch()
+              else if (pickerOpen) {
+                setPicker(null)
+                setPickerError(null)
+              } else if (on) toggleSwitch()
+              else openPicker()
             },
           },
           mode === 'undo' ? h(UndoGlyph) : h(PowerGlyph, { on }),
@@ -647,6 +824,72 @@ body[data-ds-dark-theme] .isw-titlebar[data-mode='switch'][data-on='true'][data-
               ),
             )
           : null,
+        pickerOpen
+          ? h(
+              'div',
+              { className: 'isw-popover', key: 'picker' },
+              h('p', { className: 'isw-popover-title' }, t('picker.title')),
+              picker.length === 0
+                ? h('p', { className: 'isw-popover-body' }, t('picker.empty'))
+                : h(
+                    React.Fragment,
+                    null,
+                    h('p', { className: 'isw-popover-body' }, t('picker.body')),
+                    h(
+                      'div',
+                      { className: 'isw-picker-list' },
+                      picker.map((window, index) =>
+                        h(
+                          'label',
+                          { className: 'isw-picker-row', key: `picker-${index}` },
+                          h('input', {
+                            type: 'checkbox',
+                            checked: window.enabled !== false,
+                            onChange: () => togglePicked(index),
+                          }),
+                          h(
+                            'span',
+                            { className: 'isw-picker-text' },
+                            h('span', { className: 'isw-picker-title' }, `${window.start}–${window.end}`),
+                            h(
+                              'span',
+                              { className: 'isw-picker-note' },
+                              `${repeatLabel(t, window)}${windowInert(window) ? ` · ${t('picker.reactivate')}` : ''}`,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              pickerError ? h('p', { className: 'isw-error' }, pickerError) : null,
+              h(
+                'div',
+                { className: 'isw-popover-actions' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    'data-primary': 'true',
+                    disabled: busy || (picker.length > 0 && !picker.some((window) => window.enabled !== false)),
+                    onClick: confirmPicker,
+                  },
+                  t('picker.confirm'),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    disabled: busy,
+                    onClick: () => {
+                      setPicker(null)
+                      setPickerError(null)
+                    },
+                  },
+                  t('action.cancel'),
+                ),
+              ),
+            )
+          : null,
       )
     }
 
@@ -687,6 +930,8 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
 .isw-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); white-space: pre-line; }
 .isw-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .isw-label { font-size: 13px; }
+.isw-check { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--dsw-alias-label-primary); cursor: pointer; }
+.isw-check input { margin: 0; accent-color: var(--dsw-alias-brand-primary); }
 .isw-windows { display: flex; flex-direction: column; gap: 10px; }
 .isw-window {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
@@ -995,50 +1240,6 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
       statusLines.push(`${t('status.idle')}: ${snapshot.idleSeconds}s`)
     }
 
-    const pad2 = (value) => String(value).padStart(2, '0')
-    const localDateKey = (date) =>
-      `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
-    const parseDateKey = (key) => {
-      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key ?? ''))
-      if (match === null) return null
-      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-      return date.getFullYear() === Number(match[1]) &&
-        date.getMonth() === Number(match[2]) - 1 &&
-        date.getDate() === Number(match[3])
-        ? date
-        : null
-    }
-    const parseHM = (value) => {
-      const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value ?? ''))
-      return match === null ? null : [Number(match[1]), Number(match[2])]
-    }
-    /** End of the occurrence that starts on `dateKey` (mirrors the Host). */
-    const occurrenceEnd = (window, dateKey) => {
-      const base = parseDateKey(dateKey)
-      const start = parseHM(window.start)
-      const end = parseHM(window.end)
-      if (base === null || start === null || end === null) return null
-      const startAt = new Date(base.getTime())
-      startAt.setHours(start[0], start[1], 0, 0)
-      const endAt = new Date(base.getTime())
-      endAt.setHours(end[0], end[1], 0, 0)
-      if (endAt.getTime() <= startAt.getTime()) endAt.setDate(endAt.getDate() + 1)
-      return endAt
-    }
-    const repeatOf = (window) => (window.repeat === 'today' ? 'once' : window.repeat)
-    /** Next/current occurrence's start date, the alarm-like anchor. */
-    const nextOccurrenceKey = (window, now = new Date()) => {
-      const base = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-      for (const offset of [-1, 0, 1]) {
-        const day = new Date(base.getTime())
-        day.setDate(day.getDate() + offset)
-        const key = localDateKey(day)
-        const end = occurrenceEnd(window, key)
-        if (end !== null && end.getTime() > now.getTime()) return key
-      }
-      return localDateKey(base)
-    }
-
     const windowNote = (window) => {
       const notes = []
       const repeat = repeatOf(window)
@@ -1052,45 +1253,10 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
       }
       if (repeat === 'count') notes.push(t('windows.note.count').replace('{remaining}', String(window.remaining ?? 0)))
       if (repeat === 'once' && window.used) notes.push(t('windows.note.used'))
+      if (window.enabled === false) notes.push(t('windows.note.disabled'))
       if (window.skipUntil) notes.push(t('windows.note.skipped').replace('{until}', new Date(window.skipUntil).toLocaleString()))
       notes.push(window.persistent ? t('windows.note.persistent') : t('windows.note.temporary'))
       return notes.join(' · ')
-    }
-
-    const windowInert = (window) => {
-      const repeat = repeatOf(window)
-      if (repeat === 'once') {
-        if (window.used) return true
-        const end = occurrenceEnd(window, window.date)
-        if (end === null || Date.now() >= end.getTime()) return true
-      }
-      if (repeat === 'count' && (window.remaining ?? 0) <= 0) return true
-      return typeof window.skipUntil === 'string' && Date.parse(window.skipUntil) > Date.now()
-    }
-
-    /** A persistent row that still exists but can no longer fire. */
-    const windowStale = (window) => window.persistent === true && windowInert(window)
-
-    /**
-     * Bring an inert row back to life through its own controls.
-     *
-     * Re-picking a repeat type is the re-activation: "once" anchors to the next/
-     * current occurrence and clears the used mark, "count" gets a fresh quota,
-     * "daily" stays daily with a fresh baseline, and either way the skip is
-     * dropped. This mirrors the Host's `reactivateWindow`, which is the rule the
-     * saved config is normalized with.
-     */
-    const rearm = (window, repeat, extra = {}) => {
-      const target = repeat === 'today' ? 'once' : repeat
-      const next = { start: window.start, end: window.end, repeat: target, persistent: true }
-      if (target === 'once') {
-        next.date = nextOccurrenceKey(window, new Date())
-        next.used = false
-      } else if (target === 'count') {
-        const wanted = Number(extra.remaining ?? window.remaining ?? 1)
-        next.remaining = Math.max(1, Math.floor(Number.isFinite(wanted) ? wanted : 1))
-      }
-      return next
     }
 
     /**
@@ -1321,6 +1487,17 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
               h('option', { value: 'temporary' }, t('windows.persist.temporary')),
             ),
             h(
+              'label',
+              { className: 'isw-check' },
+              h('input', {
+                type: 'checkbox',
+                checked: window.enabled !== false,
+                'aria-label': t('windows.enabled'),
+                onChange: (event) => update(index, 'enabled', event.target.checked),
+              }),
+              h('span', null, t('windows.enabled')),
+            ),
+            h(
               'button',
               {
                 type: 'button',
@@ -1347,7 +1524,7 @@ function createSettingsPage({ React, h, subscribeState, readState, writeState, a
               disabled: busy,
               onClick: () => {
                 setSaved(false)
-                setWindows((current) => [...current, { start: '23:00', end: '07:00', repeat: 'daily', persistent: true }])
+                setWindows((current) => [...current, { start: '23:00', end: '07:00', repeat: 'daily', persistent: true, enabled: true }])
               },
             },
             t('windows.add'),
